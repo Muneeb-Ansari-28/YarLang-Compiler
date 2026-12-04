@@ -51,6 +51,8 @@ punctuation `( ) { } [ ] ; , =`, and comments `// …`.
 
 Longest-match (maximal munch) with rule priority is how Flex resolves `<=` vs `<` and
 keywords vs identifiers; the hand-written scanner in `rd_parser.cpp` does the same by hand.
+Illegal characters and malformed literals produce line-numbered diagnostics and a fatal
+invalid token; details are in [`lexer_design.md`](lexer_design.md).
 A real token dump: [`generated/tokens_01.txt`](generated/tokens_01.txt)
 (`./bin/yaarc --tokens tests/valid/01_arithmetic.yaar`).
 
@@ -71,7 +73,7 @@ deterministic (an `else` always binds to the nearest `if`).
 
 ### 3.3 Recursive-descent parser — `--rdp`
 One function per non-terminal, predicted by the next token; panic-mode recovery
-synchronises on `;` and `}`. It accepts the 7 valid programs, rejects the syntactically
+synchronises on `;` and `}`. It accepts the valid programs, rejects the syntactically
 invalid ones, and (correctly) accepts programs that are only *semantically* wrong — those
 are caught in the next phase.
 
@@ -109,7 +111,7 @@ resolves the ambiguity (`*` binds tighter than `+`). Unary minus is a distinct t
   * There is no overloading and no polymorphism in YaarLang (documented design choice).
 * **Syntax-directed definition / translation** — `./bin/yaarc --sdt "2 + 3 * (4 - 1) / 2.5"`:
   one grammar carries a *synthesized* attribute (`val`, `type`) evaluated bottom-up on the LALR parser (**S-attributed**), and the same translation is evaluated top-down by the
-  recursive-descent parser with an inherited accumulator (**L-attributed**). Both orders give `5.6 : float`
+  recursive-descent parser with inherited accumulators (**L-attributed**). The demo supports arithmetic, relational, equality, logical, and unary operators; full statement rules are in [`sdd_sdt.md`](sdd_sdt.md).
   (int is widened to float where the types differ). Output: [`generated/sdt_demo.txt`](generated/sdt_demo.txt).
 * Invalid programs (`tests/invalid/`) are rejected with line numbers: [`generated/invalid_tests.txt`](generated/invalid_tests.txt).
 
@@ -136,16 +138,23 @@ Basic blocks and the control-flow graph (with Graphviz export) are built in `bas
 The passes run to a fixed point. Safety: LICM never hoists out of loops containing a `CALL`;
 with a `CALL` in the program, the global pass only touches temporaries.
 
-**Worked example** — `tests/valid/08_optimizations.yaar` (folding `2*3+4`, repeated `a+b`,
-`n*2+0`, and the invariant `a*b` inside a loop):
+**Worked example** — `tests/valid/08_optimizations.yaar` covers constant folding, repeated
+expressions, strength reduction, and a loop invariant. Representative before/after rewrites are:
 
-```
-Original Instructions:  37
-Optimized Instructions: 20      (-45.95 %)
-LICM: 1 invariant hoisted   Global: 7 constants propagated, 9 dead definitions removed
-```
-Both versions print `10 22 33 10 118` (checked with `--no-opt`). Full dump:
-[`generated/all_phases_08_optimizations.txt`](generated/all_phases_08_optimizations.txt).
+| Pass | Before | After |
+|---|---|---|
+| Constant folding | `t0 = 2 * 3`; `t1 = t0 + 4` | `k = 10` |
+| Copy/constant propagation | `x = 10`; `y = x` | `y = 10` |
+| CSE / DAG | `t1 = a + b`; `t2 = a + b` | Compute `a + b` once and reuse its value |
+| Strength reduction | `t3 = n * 2`; `z = t3 + 0` | `z = n + n` |
+| DCE | `t4 = a * b` with no later use | Remove `t4` |
+| LICM | `a * b` inside the loop body | Compute `a * b` before the loop |
+| Global data-flow | Repeated use after a unique reaching definition | Substitute the constant and remove the dead store when safe |
+| MIPS target peephole | `move $t0, $t0`; `j L1` immediately before `L1:` | Remove the self-move and fall-through jump |
+
+The fixture prints `10`, `22`, `33`, `10`, and `118`; the CLI test runner compares optimized
+and unoptimized VM output. The generated file linked below is a historical snapshot and should
+be refreshed after a successful final build: [`generated/all_phases_08_optimizations.txt`](generated/all_phases_08_optimizations.txt).
 
 ## 7. Target machine and code generation
 
@@ -156,34 +165,39 @@ Registers: `$t0–$t7`, `$s0–$s7` allocatable; `$t8/$t9` scratch; `$a0–$a3` 
 **Register allocation** — linear scan over live intervals of temporaries
 (interval extended across loop back-edges; temporaries live across a `CALL` are spilled because the
 callee may clobber registers; when registers run out the interval ending last is spilled).
-Named variables live in memory (`.data`).
+Global variables live in `.data`; function parameters, locals, arrays, and spilled temporaries use
+stack-frame slots. Float temporaries use single-precision FP registers and stack/data storage.
 
 **Instruction cost model** (static): register ops / `li` / `move` / branches = 1; `lw sw la jal` = 2; `mul` = 3; `div rem` = 6.
-`--mips` prints the register assignment and the cost with and without allocation, e.g. for `04_loops.yaar`:
-8 temporaries, all in registers, cost **138 → 107 (−22.5 %)**. For `08_optimizations.yaar`: cost 81 → 67.
-Output: [`generated/mips_07_fibonacci.txt`](generated/mips_07_fibonacci.txt).
+`--mips` prints register assignments and cost with and without allocation, together with before/after
+counts for the target peephole pass. The files under `docs/generated/` are historical examples and
+must be refreshed from the final compiler build before submission.
 
-**Calling convention:** caller evaluates all arguments, then moves the first four into `$a0–$a3`
-and `jal`s; the callee's first instructions (`RECEIVE`) store them into its parameter variables;
-the result comes back in `$v0`. (Limits: ≤4 arguments in MIPS output; variables are static, so recursion keeps no per-call locals.)
+**Calling convention:** caller evaluates all arguments, moves the first four into `$a0–$a3`,
+and pushes later arguments on the stack before `jal`; the callee's `RECEIVE` instructions bind
+every parameter. Each function saves `$ra` and the caller's `$fp`, then allocates frame slots for
+parameters, locals, arrays, and memory-resident temporaries. Return values use `$v0` or `$f0`.
+Nested calls and recursion keep independent parameter/local/array state in frame slots. MIPS
+string-input buffers are static per input variable, so recursive reads into the same string
+variable share that buffer. The VM also uses per-call activation records.
 
 ## 8. Testing
 
-```
-make && make test
-```
-* 8 valid programs run end-to-end; for each, **optimized and unoptimized VM output are identical**, and the
-  MIPS output (with and without register allocation) was cross-checked against the VM with a small
-  throw-away MIPS interpreter used only during development (not part of the repository; load the `.s` file in MARS/SPIM to check it yourself).
-* 5 invalid programs must be rejected with exit code 1 (`make test` fails otherwise).
-* Textbook results reproduced: expression grammar 12/12/12/22 LR(0)-SLR-LALR-CLR states,
-  `slr-fail` conflicts under SLR but not LALR, `lalr-fail` conflicts under LALR but not CLR.
+The repeatable commands are `make test`, `make test-cli`, `node --test
+tests/web/runtime.test.js`, and `make test-mips-sim`. The browser suite was run during this
+implementation: 20 passed and the two interactive-input cases were skipped because the browser
+runtime has no `puch` support. The CLI shell scripts pass `bash -n` syntax checks. Native compiler
+and simulator commands still need to run on a Linux/WSL machine with C++17, Flex, Bison, Make, and
+optionally SPIM/MARS; this Windows environment does not have those tools. Existing files under
+`docs/generated/` and the cited textbook state counts are historical snapshots, not fresh output
+from the implementation in this workspace.
 
 ## 9. Known limitations (honest list)
 * The browser workbench (`web/`) uses a separate JavaScript re-implementation of the pipeline; the CLI `yaarc` is the reference and contains all optimizations of §6.
-* At most 4 function arguments in MIPS output (`$a0–$a3`).
-* Variables are static (no stack frames), so a recursive function that modifies its own parameters or locals can overwrite its caller's values; the VM keeps the *arguments* per call, but locals are global.
-* The SDT demo handles arithmetic expressions only (it demonstrates the method; the full compiler does attribute evaluation in `semantic_analyzer.cpp`).
+* `--sdt` demonstrates expression attributes; full statement translation is documented separately, and compiler implementation remains in `semantic_analyzer.cpp` and `tac_generator.cpp`.
+* String input is limited to 255 bytes plus a terminator (a 256-byte buffer).
+* `--dagcode` emits the abstract R0-R7 load/store ISA for demonstration; the CLI does not simulate that ISA. `--run` executes TAC in the VM, while `--mips-out` produces assembly for SPIM/MARS.
 
 ## 10. Tools, references and AI assistance
 See [`../ACKNOWLEDGEMENTS.md`](../ACKNOWLEDGEMENTS.md).
+The brief-to-implementation evidence map is in [`compliance_matrix.md`](compliance_matrix.md).

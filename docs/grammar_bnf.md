@@ -33,6 +33,9 @@ To eliminate ambiguity in arithmetic and logical expressions, the following prec
 
 ## 3. Formal BNF Productions
 
+The production scanner recognizes malformed literals and illegal characters as invalid
+tokens, which cause the Bison parse to fail; see [`lexer_design.md`](lexer_design.md).
+
 ### 3.1 Program Structure
 ```bnf
 <program>          ::= SUN YAAR LBRACE <statement_list> RBRACE KHATAM YAAR

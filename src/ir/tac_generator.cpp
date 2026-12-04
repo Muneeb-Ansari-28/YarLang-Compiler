@@ -1,5 +1,6 @@
 #include "tac_generator.h"
 #include <iostream>
+#include <cctype>
 
 TACGenerator::TACGenerator() : temp_counter(0), label_counter(0) {}
 
@@ -12,8 +13,49 @@ std::string TACGenerator::newLabel(const std::string& prefix) {
 }
 
 void TACGenerator::emit(const std::string& op, const std::string& arg1,
-                        const std::string& arg2, const std::string& result) {
-    instructions.emplace_back(op, arg1, arg2, result);
+                        const std::string& arg2, const std::string& result,
+                        TACType arg1_type, TACType arg2_type, TACType result_type) {
+    if (arg1_type == TACType::Unknown) arg1_type = typeOf(arg1);
+    if (arg2_type == TACType::Unknown) arg2_type = typeOf(arg2);
+    if (result_type == TACType::Unknown) result_type = typeOf(result);
+    if (op == "ALLOC_ARRAY") {
+        result_type = TACType::Array;
+        const auto element = array_element_types.find(result);
+        if (element != array_element_types.end()) arg1_type = element->second;
+    }
+    if (op == "ARRAY_STORE" || op == "ARRAY_LOAD") {
+        const auto element = array_element_types.find(arg1);
+        if (element != array_element_types.end()) {
+            if (op == "ARRAY_STORE") {
+                arg1_type = typeOf(result);
+                result_type = element->second;
+            } else result_type = element->second;
+        }
+    }
+    instructions.emplace_back(op, arg1, arg2, result, arg1_type, arg2_type, result_type);
+}
+
+TACType TACGenerator::fromLanguageType(const std::string& type) {
+    if (type == "number") return TACType::Number;
+    if (type == "float") return TACType::Float;
+    if (type == "char") return TACType::Character;
+    if (type == "string") return TACType::String;
+    if (type == "bool") return TACType::Boolean;
+    if (type == "void") return TACType::Void;
+    return TACType::Unknown;
+}
+
+TACType TACGenerator::typeOf(const std::string& value) const {
+    if (value.empty()) return TACType::Unknown;
+    const auto it = value_types.find(value);
+    if (it != value_types.end()) return it->second;
+    if (array_element_types.find(value) != array_element_types.end()) return TACType::Array;
+    if (value.front() == '"') return TACType::String;
+    if (value.front() == '\'') return TACType::Character;
+    if (value == "pakka" || value == "topi") return TACType::Boolean;
+    if (value.find('.') != std::string::npos) return TACType::Float;
+    if (std::isdigit(static_cast<unsigned char>(value.front())) || value.front() == '-') return TACType::Number;
+    return TACType::Unknown;
 }
 
 void TACGenerator::printTAC() const {
@@ -27,6 +69,20 @@ void TACGenerator::printTAC() const {
 
 void TACGenerator::generate(ProgramNode* root) {
     if (!root) return;
+    instructions.clear();
+    value_types.clear();
+    array_element_types.clear();
+    function_param_types.clear();
+    temp_counter = 0;
+    label_counter = 0;
+    in_function = false;
+    function_return_type = TACType::Unknown;
+    for (StmtNode* stmt : root->statements) {
+        if (auto function = dynamic_cast<FuncDeclNode*>(stmt)) {
+            auto& params = function_param_types["func_" + function->name];
+            for (const auto& param : function->params) params.push_back(fromLanguageType(param.first));
+        }
+    }
     emit("LABEL", "", "", "main");
     for (auto stmt : root->statements) {
         genStmt(stmt);
@@ -75,6 +131,9 @@ void TACGenerator::genStmt(StmtNode* stmt) {
 }
 
 void TACGenerator::genVarDecl(VarDeclNode* node) {
+    value_types[node->name] = fromLanguageType(node->type);
+    if (in_function) emit("LOCAL", "", "", node->name, TACType::Unknown, TACType::Unknown, fromLanguageType(node->type));
+    else emit("GLOBAL", "", "", node->name, TACType::Unknown, TACType::Unknown, fromLanguageType(node->type));
     if (node->init_expr) {
         std::string val = genExpr(node->init_expr);
         emit("=", val, "", node->name);
@@ -82,6 +141,9 @@ void TACGenerator::genVarDecl(VarDeclNode* node) {
 }
 
 void TACGenerator::genListDecl(ListDeclNode* node) {
+    array_element_types[node->name] = fromLanguageType(node->type);
+    if (in_function) emit("LOCAL", "", "", node->name, TACType::Unknown, TACType::Unknown, TACType::Array);
+    else emit("GLOBAL_ARRAY", "", "", node->name, TACType::Unknown, TACType::Unknown, TACType::Array);
     emit("ALLOC_ARRAY", std::to_string(node->size), "", node->name);
 }
 
@@ -247,12 +309,18 @@ void TACGenerator::genFuncDecl(FuncDeclNode* node) {
     emit("GOTO", "", "", func_end); // Skip function body in normal linear execution
 
     emit("LABEL", "", "", "func_" + node->name);
+    const TACType previous_return_type = function_return_type;
+    function_return_type = fromLanguageType(node->return_type);
+    for (const auto& param : node->params) value_types[param.second] = fromLanguageType(param.first);
+    in_function = true;
     // Bind each formal parameter to the i-th actual argument passed by the caller
     for (size_t i = 0; i < node->params.size(); ++i) {
         emit("RECEIVE", "ARG" + std::to_string(i), "", node->params[i].second);
     }
     genStmt(node->body);
-    emit("RETURN", "", "", ""); // Safety return
+    emit("RETURN", "", "", "", TACType::Unknown, TACType::Unknown, function_return_type); // Safety return
+    in_function = false;
+    function_return_type = previous_return_type;
 
     emit("LABEL", "", "", func_end);
 }
@@ -262,7 +330,7 @@ void TACGenerator::genReturn(ReturnNode* node) {
     if (node->expr) {
         ret_val = genExpr(node->expr);
     }
-    emit("RETURN", ret_val, "", "");
+    emit("RETURN", ret_val, "", "", typeOf(ret_val), TACType::Unknown, function_return_type);
 }
 
 void TACGenerator::genBlock(BlockNode* node) {
@@ -275,6 +343,11 @@ std::string TACGenerator::genExpr(ExprNode* expr) {
     if (!expr) return "";
 
     if (auto lit = dynamic_cast<LiteralNode*>(expr)) {
+        const std::string value = lit->type_name == "string" ? "\"" + lit->raw_value + "\"" :
+                                  lit->type_name == "char" ? "'" + lit->raw_value + "'" :
+                                  lit->type_name == "bool" ? lit->raw_value :
+                                  lit->raw_value;
+        value_types[value] = fromLanguageType(lit->type_name);
         if (lit->type_name == "string") {
             return "\"" + lit->raw_value + "\"";
         }
@@ -282,7 +355,7 @@ std::string TACGenerator::genExpr(ExprNode* expr) {
             return "'" + lit->raw_value + "'";
         }
         if (lit->type_name == "bool") {
-            return (lit->raw_value == "pakka") ? "1" : "0";
+            return lit->raw_value;
         }
         return lit->raw_value;
     }
@@ -294,6 +367,8 @@ std::string TACGenerator::genExpr(ExprNode* expr) {
     if (auto arr = dynamic_cast<ArrayAccessNode*>(expr)) {
         std::string idx = genExpr(arr->index_expr);
         std::string t = newTemp();
+        const auto element = array_element_types.find(arr->name);
+        value_types[t] = element == array_element_types.end() ? fromLanguageType(expr->inferred_type) : element->second;
         emit("ARRAY_LOAD", arr->name, idx, t);
         return t;
     }
@@ -302,6 +377,7 @@ std::string TACGenerator::genExpr(ExprNode* expr) {
         std::string left = genExpr(bin->left);
         std::string right = genExpr(bin->right);
         std::string t = newTemp();
+        value_types[t] = fromLanguageType(bin->inferred_type);
         emit(bin->op, left, right, t);
         return t;
     }
@@ -309,6 +385,7 @@ std::string TACGenerator::genExpr(ExprNode* expr) {
     if (auto un = dynamic_cast<UnaryOpNode*>(expr)) {
         std::string opnd = genExpr(un->operand);
         std::string t = newTemp();
+        value_types[t] = fromLanguageType(un->inferred_type);
         emit(un->op, opnd, "", t);
         return t;
     }
@@ -318,10 +395,14 @@ std::string TACGenerator::genExpr(ExprNode* expr) {
         for (auto arg : call->args) {
             arg_temps.push_back(genExpr(arg));
         }
-        for (const auto& a : arg_temps) {
-            emit("PARAM", a, "", "");
+        const auto signature = function_param_types.find("func_" + call->func_name);
+        for (size_t i = 0; i < arg_temps.size(); ++i) {
+            const TACType formal_type = signature != function_param_types.end() && i < signature->second.size()
+                ? signature->second[i] : TACType::Unknown;
+            emit("PARAM", arg_temps[i], "", "", typeOf(arg_temps[i]), TACType::Unknown, formal_type);
         }
         std::string t = newTemp();
+        value_types[t] = fromLanguageType(call->inferred_type);
         emit("CALL", "func_" + call->func_name, std::to_string(arg_temps.size()), t);
         return t;
     }

@@ -16,6 +16,7 @@ static bool isIntLiteral(const std::string& s) {
 
 static bool isConstText(const std::string& s) {
     if (s.empty()) return false;
+    if (s == "pakka" || s == "topi") return true;
     if (s[0] == '"' || s[0] == '\'') return true;
     if (isIntLiteral(s)) return true;
     // float literal
@@ -122,7 +123,8 @@ int BlockDAG::process(const std::vector<TACInstruction>& block, std::vector<TACI
                 for (const auto& v : nodes_[n].labels)
                     if (holdsValue(v, n)) { holder = v; break; }
                 if (!holder.empty()) {
-                    emit = TACInstruction("=", holder, "", in.result);
+                    emit = TACInstruction("=", holder, "", in.result,
+                                          in.result_type, TACType::Unknown, in.result_type);
                     replaced++;
                 }
             }

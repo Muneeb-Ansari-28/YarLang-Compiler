@@ -1,0 +1,9 @@
+sun yaar {
+    rakh yaar char newline = '\n';
+    rakh yaar string empty = "";
+    rakh yaar float mixed = 2 + 0.5;
+    bol yaar(newline);
+    bol yaar(empty);
+    bol yaar(mixed);
+}
+khatam yaar

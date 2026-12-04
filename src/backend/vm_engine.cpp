@@ -1,6 +1,31 @@
 #include "vm_engine.h"
 #include <iostream>
 #include <cctype>
+#include <sstream>
+#include <stdexcept>
+
+namespace {
+std::string decodeQuotedText(const std::string& text) {
+    std::string decoded;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\\' || i + 1 >= text.size()) {
+            decoded += text[i];
+            continue;
+        }
+        switch (text[++i]) {
+            case 'n': decoded += '\n'; break;
+            case 't': decoded += '\t'; break;
+            case 'r': decoded += '\r'; break;
+            case '0': decoded += '\0'; break;
+            case '\\': decoded += '\\'; break;
+            case '\'': decoded += '\''; break;
+            case '"': decoded += '"'; break;
+            default: decoded += text[i]; break;
+        }
+    }
+    return decoded;
+}
+}
 
 std::string VMValue::toString() const {
     if (type == NUMBER) return std::to_string(int_val);
@@ -44,12 +69,15 @@ VMValue VMEngine::resolve(const std::string& operand) {
 
     // String literal
     if (operand.front() == '"' && operand.back() == '"') {
-        return VMValue(operand.substr(1, operand.length() - 2));
+        return VMValue(decodeQuotedText(operand.substr(1, operand.length() - 2)));
     }
     // Char literal
     if (operand.front() == '\'' && operand.back() == '\'') {
-        return VMValue(operand[1]);
+        const std::string decoded = decodeQuotedText(operand.substr(1, operand.length() - 2));
+        return VMValue(decoded.empty() ? '\0' : decoded.front());
     }
+    if (operand == "pakka") return VMValue(true);
+    if (operand == "topi") return VMValue(false);
     // Number / Float literal
     if (isLiteral(operand)) {
         if (operand.find('.') != std::string::npos) {
@@ -73,6 +101,21 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
     while (!call_stack.empty()) call_stack.pop();
     param_buffer.clear();
     args_stack.clear();
+    activation_records.clear();
+    runtime_error = false;
+
+    auto coerce = [](VMValue value, TACType target) {
+        if (target == TACType::Float && value.type == VMValue::NUMBER) {
+            return VMValue(static_cast<double>(static_cast<float>(value.int_val)));
+        }
+        if (target == TACType::Float && value.type == VMValue::FLOAT) {
+            return VMValue(static_cast<double>(static_cast<float>(value.float_val)));
+        }
+        if (target == TACType::Number && value.type == VMValue::FLOAT) {
+            return VMValue(static_cast<long long>(value.float_val));
+        }
+        return value;
+    };
 
     std::cout << "\n========================================================" << std::endl;
     std::cout << "         YAARLANG RUNTIME VM EXECUTION OUTPUT           " << std::endl;
@@ -85,6 +128,25 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         }
     }
 
+    std::unordered_map<std::string, std::unordered_set<std::string>> function_locals;
+    std::string current_function;
+    for (const auto& instruction : instrs) {
+        if (instruction.op == "LABEL") {
+            if (instruction.result.rfind("func_", 0) == 0) current_function = instruction.result;
+            else if (!current_function.empty() && instruction.result.rfind("L_func_end_", 0) == 0)
+                current_function.clear();
+            continue;
+        }
+        if (current_function.empty()) continue;
+        if (instruction.op == "LOCAL" || instruction.op == "RECEIVE" ||
+            instruction.op == "ALLOC_ARRAY" ||
+            (!instruction.result.empty() && instruction.result.front() == 't' &&
+             std::isdigit(static_cast<unsigned char>(instruction.result.size() > 1 ? instruction.result[1] : '\0')))) {
+            if (!instruction.result.empty()) function_locals[current_function].insert(instruction.result);
+        }
+        if (instruction.op == "ARRAY_STORE") function_locals[current_function].insert(instruction.arg1);
+    }
+
     size_t pc = 0;
     while (pc < instrs.size()) {
         const auto& instr = instrs[pc];
@@ -95,7 +157,7 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         }
 
         if (instr.op == "=" || instr.op == "ASSIGN") {
-            memory[instr.result] = resolve(instr.arg1);
+            memory[instr.result] = coerce(resolve(instr.arg1), instr.result_type);
             pc++;
             continue;
         }
@@ -111,8 +173,8 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
 
         if (instr.op == "+" || instr.op == "-" || instr.op == "*" ||
             instr.op == "/" || instr.op == "%") {
-            VMValue v1 = resolve(instr.arg1);
-            VMValue v2 = resolve(instr.arg2);
+            VMValue v1 = coerce(resolve(instr.arg1), instr.arg1_type);
+            VMValue v2 = coerce(resolve(instr.arg2), instr.arg2_type);
 
             if (v1.type == VMValue::STRING && v2.type == VMValue::STRING && instr.op == "+") {
                 memory[instr.result] = VMValue(v1.str_val + v2.str_val);
@@ -124,7 +186,13 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
                 else if (instr.op == "-") res = n1 - n2;
                 else if (instr.op == "*") res = n1 * n2;
                 else if (instr.op == "/" && n2 != 0.0) res = n1 / n2;
-                memory[instr.result] = VMValue(res);
+                else if (instr.op == "/") {
+                    std::cerr << "Runtime Error: division by zero at TAC instruction " << pc << "." << std::endl;
+                    runtime_error = true;
+                    return;
+                }
+                memory[instr.result] = instr.result_type == TACType::Float
+                    ? VMValue(static_cast<double>(static_cast<float>(res))) : VMValue(res);
             } else {
                 long long n1 = v1.int_val;
                 long long n2 = v2.int_val;
@@ -133,7 +201,17 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
                 else if (instr.op == "-") res = n1 - n2;
                 else if (instr.op == "*") res = n1 * n2;
                 else if (instr.op == "/" && n2 != 0) res = n1 / n2;
+                else if (instr.op == "/") {
+                    std::cerr << "Runtime Error: division by zero at TAC instruction " << pc << "." << std::endl;
+                    runtime_error = true;
+                    return;
+                }
                 else if (instr.op == "%" && n2 != 0) res = n1 % n2;
+                else if (instr.op == "%") {
+                    std::cerr << "Runtime Error: modulo by zero at TAC instruction " << pc << "." << std::endl;
+                    runtime_error = true;
+                    return;
+                }
                 memory[instr.result] = VMValue(res);
             }
             pc++;
@@ -142,8 +220,8 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
 
         if (instr.op == "==" || instr.op == "!=" || instr.op == "<" ||
             instr.op == "<=" || instr.op == ">" || instr.op == ">=") {
-            VMValue v1 = resolve(instr.arg1);
-            VMValue v2 = resolve(instr.arg2);
+            VMValue v1 = coerce(resolve(instr.arg1), instr.arg1_type);
+            VMValue v2 = coerce(resolve(instr.arg2), instr.arg2_type);
             bool res = false;
 
             if (v1.type == VMValue::STRING && v2.type == VMValue::STRING) {
@@ -204,7 +282,7 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         }
 
         if (instr.op == "PRINT") {
-            std::cout << resolve(instr.arg1).toString() << std::endl;
+            std::cout << coerce(resolve(instr.arg1), instr.arg1_type).toString() << std::endl;
             pc++;
             continue;
         }
@@ -212,16 +290,50 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         if (instr.op == "READ") {
             std::cout << "Input > ";
             std::string input_str;
-            if (std::cin >> input_str) {
-                if (isLiteral(input_str)) {
-                    if (input_str.find('.') != std::string::npos) {
-                        memory[instr.result] = VMValue(std::stod(input_str));
-                    } else {
-                        memory[instr.result] = VMValue(std::stoll(input_str));
+            if (!std::getline(std::cin, input_str)) {
+                std::cerr << "Runtime Error: unable to read input for '" << instr.result << "'." << std::endl;
+                runtime_error = true;
+                return;
+            }
+            try {
+                switch (instr.result_type) {
+                    case TACType::Number: {
+                        size_t used = 0;
+                        long long value = std::stoll(input_str, &used);
+                        if (used != input_str.size()) throw std::invalid_argument("trailing characters");
+                        memory[instr.result] = VMValue(value);
+                        break;
                     }
-                } else {
-                    memory[instr.result] = VMValue(input_str);
+                    case TACType::Float: {
+                        size_t used = 0;
+                        double value = std::stod(input_str, &used);
+                        if (used != input_str.size()) throw std::invalid_argument("trailing characters");
+                        memory[instr.result] = VMValue(static_cast<double>(static_cast<float>(value)));
+                        break;
+                    }
+                    case TACType::Character:
+                        if (input_str.size() != 1) throw std::invalid_argument("expected one character");
+                        memory[instr.result] = VMValue(input_str.front());
+                        break;
+                    case TACType::String:
+                        if (input_str.size() > 255) throw std::length_error("maximum string input is 255 bytes");
+                        memory[instr.result] = VMValue(input_str);
+                        break;
+                    case TACType::Boolean:
+                        {
+                            size_t used = 0;
+                            const long long value = std::stoll(input_str, &used);
+                            if (used != input_str.size()) throw std::invalid_argument("expected an integer boolean value");
+                            memory[instr.result] = VMValue(value != 0);
+                        }
+                        break;
+                    default:
+                        throw std::invalid_argument("unsupported or unknown input type");
                 }
+            } catch (const std::exception& error) {
+                std::cerr << "Runtime Error: invalid input for '" << instr.result << "': " << error.what() << "." << std::endl;
+                runtime_error = true;
+                return;
             }
             pc++;
             continue;
@@ -235,27 +347,33 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         }
 
         if (instr.op == "ARRAY_STORE") {
-            size_t idx = (size_t)resolve(instr.arg2).int_val;
-            if (arrays.find(instr.arg1) != arrays.end() && idx < arrays[instr.arg1].size()) {
-                arrays[instr.arg1][idx] = resolve(instr.result);
+            const long long raw_index = resolve(instr.arg2).int_val;
+            const auto array = arrays.find(instr.arg1);
+            if (array == arrays.end() || raw_index < 0 || static_cast<size_t>(raw_index) >= array->second.size()) {
+                std::cerr << "Runtime Error: array index out of bounds for '" << instr.arg1 << "'." << std::endl;
+                runtime_error = true;
+                return;
             }
+            array->second[static_cast<size_t>(raw_index)] = coerce(resolve(instr.result), instr.result_type);
             pc++;
             continue;
         }
 
         if (instr.op == "ARRAY_LOAD") {
-            size_t idx = (size_t)resolve(instr.arg2).int_val;
-            if (arrays.find(instr.arg1) != arrays.end() && idx < arrays[instr.arg1].size()) {
-                memory[instr.result] = arrays[instr.arg1][idx];
-            } else {
-                memory[instr.result] = VMValue(0LL);
+            const long long raw_index = resolve(instr.arg2).int_val;
+            const auto array = arrays.find(instr.arg1);
+            if (array == arrays.end() || raw_index < 0 || static_cast<size_t>(raw_index) >= array->second.size()) {
+                std::cerr << "Runtime Error: array index out of bounds for '" << instr.arg1 << "'." << std::endl;
+                runtime_error = true;
+                return;
             }
+            memory[instr.result] = coerce(array->second[static_cast<size_t>(raw_index)], instr.result_type);
             pc++;
             continue;
         }
 
         if (instr.op == "PARAM") {
-            param_buffer.push_back(resolve(instr.arg1));
+            param_buffer.push_back(coerce(resolve(instr.arg1), instr.result_type));
             pc++;
             continue;
         }
@@ -263,7 +381,7 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         if (instr.op == "RECEIVE") {
             size_t idx = std::stoul(instr.arg1.substr(3));
             if (!args_stack.empty() && idx < args_stack.back().size()) {
-                memory[instr.result] = args_stack.back()[idx];
+                memory[instr.result] = coerce(args_stack.back()[idx], instr.result_type);
             } else {
                 memory[instr.result] = VMValue(0LL);
             }
@@ -272,6 +390,25 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
         }
 
         if (instr.op == "CALL") {
+            ActivationRecord frame;
+            const auto locals = function_locals.find(instr.arg1);
+            if (locals != function_locals.end()) {
+                for (const auto& name : locals->second) {
+                    if (arrays.find(name) != arrays.end()) {
+                        frame.array_names.insert(name);
+                        frame.saved_arrays.emplace(name, arrays.at(name));
+                    } else if (memory.find(name) != memory.end()) {
+                        frame.memory_names.insert(name);
+                        frame.saved_memory.emplace(name, memory.at(name));
+                    }
+                }
+                // Names that do not exist yet must be erased when this call returns.
+                for (const auto& name : locals->second) {
+                    if (arrays.find(name) == arrays.end()) frame.array_names.insert(name);
+                    if (memory.find(name) == memory.end()) frame.memory_names.insert(name);
+                }
+            }
+            activation_records.push_back(std::move(frame));
             args_stack.push_back(param_buffer);
             param_buffer.clear();
             call_stack.push(pc + 1);
@@ -289,9 +426,24 @@ void VMEngine::execute(const std::vector<TACInstruction>& instrs) {
             size_t return_pc = call_stack.top();
             call_stack.pop();
             if (!args_stack.empty()) args_stack.pop_back();
+            if (!activation_records.empty()) {
+                const ActivationRecord& frame = activation_records.back();
+                for (const auto& name : frame.memory_names) {
+                    const auto saved = frame.saved_memory.find(name);
+                    if (saved == frame.saved_memory.end()) memory.erase(name);
+                    else memory[name] = saved->second;
+                }
+                for (const auto& name : frame.array_names) {
+                    const auto saved = frame.saved_arrays.find(name);
+                    if (saved == frame.saved_arrays.end()) arrays.erase(name);
+                    else arrays[name] = saved->second;
+                }
+                activation_records.pop_back();
+            }
             // Assign return value to call target
-            if (return_pc > 0 && !instrs[return_pc - 1].result.empty()) {
-                memory[instrs[return_pc - 1].result] = return_register;
+            if (return_pc > 0 && instrs[return_pc - 1].op == "CALL" && !instrs[return_pc - 1].result.empty()) {
+                const auto& call = instrs[return_pc - 1];
+                memory[call.result] = coerce(return_register, call.result_type);
             }
             pc = return_pc;
             continue;

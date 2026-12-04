@@ -5,15 +5,26 @@
 #include <vector>
 #include <iostream>
 
+enum class TACType {
+    Unknown, Number, Float, Character, String, Boolean, Array, Void
+};
+
 struct TACInstruction {
     std::string op;
     std::string arg1;
     std::string arg2;
     std::string result;
+    TACType arg1_type = TACType::Unknown;
+    TACType arg2_type = TACType::Unknown;
+    TACType result_type = TACType::Unknown;
 
     TACInstruction(const std::string& op, const std::string& arg1,
-                   const std::string& arg2, const std::string& result)
-        : op(op), arg1(arg1), arg2(arg2), result(result) {}
+                   const std::string& arg2, const std::string& result,
+                   TACType arg1_type = TACType::Unknown,
+                   TACType arg2_type = TACType::Unknown,
+                   TACType result_type = TACType::Unknown)
+        : op(op), arg1(arg1), arg2(arg2), result(result),
+          arg1_type(arg1_type), arg2_type(arg2_type), result_type(result_type) {}
 
     std::string toString() const {
         if (op == "LABEL") {

@@ -1,0 +1,5 @@
+sun yaar {
+    rakh yaar number zero = 0;
+    bol yaar(10 / zero);
+}
+khatam yaar

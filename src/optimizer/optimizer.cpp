@@ -36,6 +36,7 @@ bool Optimizer::isFloat(const std::string& s) const {
 
 bool Optimizer::isConstant(const std::string& s) const {
     if (s.empty()) return false;
+    if (s == "pakka" || s == "topi") return true;
     if (s.front() == '"' && s.back() == '"') return true;
     if (s.front() == '\'' && s.back() == '\'') return true;
     return isInteger(s) || isFloat(s);
@@ -56,10 +57,12 @@ bool Optimizer::passConstantFoldingAndPropagation(std::vector<TACInstruction>& i
         // Propagate known constants into arg1 and arg2
         if (const_map.find(instr.arg1) != const_map.end()) {
             instr.arg1 = const_map[instr.arg1];
+            stats.constants_propagated++;
             changed = true;
         }
         if (const_map.find(instr.arg2) != const_map.end()) {
             instr.arg2 = const_map[instr.arg2];
+            stats.constants_propagated++;
             changed = true;
         }
 
@@ -90,6 +93,7 @@ bool Optimizer::passConstantFoldingAndPropagation(std::vector<TACInstruction>& i
                 instr.arg1 = std::to_string(res);
                 instr.arg2 = "";
                 const_map[instr.result] = instr.arg1;
+                stats.constant_folds++;
                 changed = true;
                 continue;
             }
@@ -121,10 +125,12 @@ bool Optimizer::passCopyPropagation(std::vector<TACInstruction>& instrs) {
         // Replace uses
         if (copy_map.find(instr.arg1) != copy_map.end()) {
             instr.arg1 = copy_map[instr.arg1];
+            stats.copies_propagated++;
             changed = true;
         }
         if (copy_map.find(instr.arg2) != copy_map.end()) {
             instr.arg2 = copy_map[instr.arg2];
+            stats.copies_propagated++;
             changed = true;
         }
 
@@ -179,6 +185,7 @@ bool Optimizer::passCommonSubexpressionElimination(std::vector<TACInstruction>& 
                 instr.op = "=";
                 instr.arg1 = expr_map[expr_key];
                 instr.arg2 = "";
+                stats.cse_replaced++;
                 changed = true;
             } else {
                 expr_map[expr_key] = instr.result;
@@ -215,6 +222,7 @@ bool Optimizer::passDeadCodeElimination(std::vector<TACInstruction>& instrs) {
             !instr.result.empty() && instr.result[0] == 't') {
             if (use_count[instr.result] == 0) {
                 // Unused temporary definition eliminated
+                stats.dead_temps_removed++;
                 changed = true;
                 continue;
             }
@@ -502,6 +510,11 @@ void Optimizer::printComparison(const std::vector<TACInstruction>& original,
     std::cout << "Instructions Removed:   " << (orig_sz - opt_sz) << std::endl;
     std::cout << "Code Size Reduction:    " << std::fixed << std::setprecision(2) << reduction << " %" << std::endl;
     std::cout << "--------------------------------------------------------" << std::endl;
+    std::cout << "Constant  - expressions folded:          " << stats.constant_folds << std::endl;
+    std::cout << "Constant  - uses propagated:            " << stats.constants_propagated << std::endl;
+    std::cout << "Copy      - uses propagated:            " << stats.copies_propagated << std::endl;
+    std::cout << "CSE       - expressions reused:          " << stats.cse_replaced << std::endl;
+    std::cout << "DCE       - dead temporaries removed:    " << stats.dead_temps_removed << std::endl;
     std::cout << "Peephole  - algebraic simplifications: " << stats.peephole_algebraic << std::endl;
     std::cout << "Peephole  - strength reductions:       " << stats.peephole_strength << std::endl;
     std::cout << "Peephole  - jump/branch clean-ups:     " << stats.peephole_jumps << std::endl;
@@ -510,6 +523,12 @@ void Optimizer::printComparison(const std::vector<TACInstruction>& original,
     std::cout << "Global    - constants propagated:      " << stats.global_const << std::endl;
     std::cout << "Global    - dead definitions removed:  " << stats.global_dead << std::endl;
     std::cout << "--------------------------------------------------------" << std::endl;
+    std::cout << "Pass notes: constant expressions and copies are propagated; repeated expressions share DAG values;\n"
+              << "           unused temporary definitions are removed; loop invariants are hoisted;\n"
+              << "           reaching definitions enable global constant propagation and dead-store removal.\n";
+
+    std::cout << "\n--- Raw Three-Address Code ---" << std::endl;
+    for (const auto& instr : original) std::cout << instr.toString() << std::endl;
 
     std::cout << "\n--- Optimized Three-Address Code ---" << std::endl;
     for (const auto& instr : optimized) {

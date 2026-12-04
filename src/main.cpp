@@ -24,6 +24,7 @@
 extern FILE* yyin;
 extern int yyparse();
 extern int syntax_errors;
+extern int lexical_errors;
 extern ProgramNode* root_ast;
 
 void printBanner() {
@@ -58,6 +59,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "  --cfg       Print Basic Blocks & Control Flow Graph (CFG)" << std::endl;
         std::cerr << "  --opt       Run Optimization Passes & print metrics" << std::endl;
         std::cerr << "  --mips      Generate and print MIPS32 Target Assembly" << std::endl;
+        std::cerr << "  --mips-out <path>  Write generated MIPS assembly to a file" << std::endl;
         std::cerr << "  --run       Execute program interactively via VM Engine" << std::endl;
         std::cerr << "  --all       Run complete pipeline and display all stages" << std::endl;
         return 1;
@@ -69,6 +71,7 @@ int main(int argc, char* argv[]) {
     bool show_cfg = false;
     bool show_opt = false;
     bool show_mips = false;
+    std::string mips_output_path;
     bool run_vm = false;
     bool show_tokens = false;
     bool show_ll1 = false;
@@ -97,6 +100,7 @@ int main(int argc, char* argv[]) {
         else if (arg == "--cfg") show_cfg = true;
         else if (arg == "--opt") show_opt = true;
         else if (arg == "--mips") show_mips = true;
+        else if (arg == "--mips-out" && i + 1 < argc) { mips_output_path = argv[++i]; show_mips = true; }
         else if (arg == "--run") run_vm = true;
         else if (arg == "--lr" && i + 1 < argc) { show_lr = true; lr_grammar = argv[++i]; }
         else if (arg == "--lr-method" && i + 1 < argc) lr_method = argv[++i];
@@ -279,7 +283,7 @@ int main(int argc, char* argv[]) {
     int parse_result = yyparse();
     fclose(file);
 
-    if (parse_result != 0 || syntax_errors > 0 || root_ast == nullptr) {
+    if (parse_result != 0 || syntax_errors > 0 || lexical_errors > 0 || root_ast == nullptr) {
         std::cerr << "\n[FAILURE] Compilation Aborted: Syntax Errors Detected." << std::endl;
         delete root_ast;
         return 1;
@@ -354,6 +358,16 @@ int main(int argc, char* argv[]) {
     MIPSCodeGenerator mips_gen;
     std::string mips_asm = mips_gen.generate(opt_tac);
 
+    if (!mips_output_path.empty()) {
+        std::ofstream output(mips_output_path);
+        if (!output) {
+            std::cerr << "Error: Could not write MIPS output file '" << mips_output_path << "'." << std::endl;
+            delete root_ast;
+            return 1;
+        }
+        output << mips_asm;
+    }
+
     if (show_mips) {
         mips_gen.printMIPS(mips_asm);
 
@@ -367,6 +381,10 @@ int main(int argc, char* argv[]) {
     if (run_vm) {
         VMEngine vm;
         vm.execute(opt_tac);
+        if (vm.hasRuntimeError()) {
+            delete root_ast;
+            return 1;
+        }
     }
 
     std::cout << "[SUCCESS] All Compiler Phases Completed Successfully." << std::endl;

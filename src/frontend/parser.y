@@ -20,6 +20,7 @@ extern int yylex();
 void yyerror(const char* s);
 
 int syntax_errors = 0;
+int lexical_errors = 0;
 ProgramNode* root_ast = nullptr;
 %}
 
@@ -54,6 +55,7 @@ ProgramNode* root_ast = nullptr;
 %token TOKEN_JUGAAD TOKEN_DE TOKEN_LIST
 
 %token TOKEN_EQ TOKEN_NEQ TOKEN_LE TOKEN_GE TOKEN_LT TOKEN_GT TOKEN_ASSIGN
+%token TOKEN_INVALID
 %token TOKEN_AND TOKEN_OR TOKEN_NOT
 %token TOKEN_PLUS TOKEN_MINUS TOKEN_MULT TOKEN_DIV TOKEN_MOD
 %token TOKEN_LPAREN TOKEN_RPAREN TOKEN_LBRACE TOKEN_RBRACE TOKEN_LBRACKET TOKEN_RBRACKET

@@ -1,0 +1,17 @@
+sun yaar {
+    jugaad float addFloat(float left, float right) {
+        de yaar left + right;
+    }
+    rakh yaar number count = 3;
+    rakh yaar float widened = count;
+    widened = addFloat(count, 0.5);
+    bol yaar(widened);
+
+    rakh yaar number value = 1;
+    agar yaar (pakka) {
+        rakh yaar number value = 2;
+        bol yaar(value);
+    }
+    bol yaar(value);
+}
+khatam yaar

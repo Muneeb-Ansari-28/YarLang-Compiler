@@ -1,0 +1,7 @@
+sun yaar {
+    jugaad number value() {
+        de yaar "wrong";
+    }
+    bol yaar(value());
+}
+khatam yaar

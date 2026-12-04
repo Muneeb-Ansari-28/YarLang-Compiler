@@ -6,6 +6,7 @@
 #include <vector>
 #include <string>
 #include <stack>
+#include <unordered_map>
 
 class TACGenerator {
 private:
@@ -15,13 +16,23 @@ private:
 
     std::stack<std::string> break_labels;
     std::stack<std::string> continue_labels;
+    std::unordered_map<std::string, TACType> value_types;
+    std::unordered_map<std::string, TACType> array_element_types;
+    std::unordered_map<std::string, std::vector<TACType>> function_param_types;
+    bool in_function = false;
+    TACType function_return_type = TACType::Unknown;
 
     std::string newTemp();
     std::string newLabel(const std::string& prefix = "L");
     void emit(const std::string& op, const std::string& arg1 = "",
-              const std::string& arg2 = "", const std::string& result = "");
+              const std::string& arg2 = "", const std::string& result = "",
+              TACType arg1_type = TACType::Unknown,
+              TACType arg2_type = TACType::Unknown,
+              TACType result_type = TACType::Unknown);
 
     std::string genExpr(ExprNode* expr);
+    TACType typeOf(const std::string& value) const;
+    static TACType fromLanguageType(const std::string& type);
     void genStmt(StmtNode* stmt);
     void genVarDecl(VarDeclNode* node);
     void genListDecl(ListDeclNode* node);

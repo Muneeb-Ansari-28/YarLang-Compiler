@@ -25,12 +25,12 @@ The project provides dual execution paradigms:
 
 ## 📋 Language Specification & Construct Matrix
 
-YaarLang implements all 11 foundational language constructs required in modern compiler construction curriculum:
+YaarLang implements 12 foundational language constructs required in a modern compiler construction curriculum:
 
 | # | Construct Category | YaarLang Colloquial Syntax | C++ / Standard Equivalent | Semantic Behavior |
 | :-: | :--- | :--- | :--- | :--- |
 | **1** | **Program Boundary** | `sun yaar { ... } khatam yaar` | `int main() { ... }` | Encloses the translation unit entry and exit scope. |
-| **2** | **Primitive Types** | `number`, `float`, `char`, `string`, `bool` | `int`, `double`, `char`, `std::string`, `bool` | Statically validated scalar types with strict type checking. |
+| **2** | **Primitive Types** | `number`, `float`, `char`, `string`, `bool` | `int`, `float`, `char`, `std::string`, `bool` | Statically validated scalar types with strict type checking. |
 | **3** | **Boolean Literals** | `pakka` (true), `topi` (false) | `true`, `false` | First-class logical boolean literals. |
 | **4** | **Variable Declarations** | `rakh yaar <type> <id> = <expr>;` | `<type> <id> = <expr>;` | Scoped allocation with compile-time type binding. |
 | **5** | **Arithmetic Operators** | `+`, `-`, `*`, `/`, `%` | `+`, `-`, `*`, `/`, `%` | Standard operator precedence and associativity rules. |
@@ -148,6 +148,8 @@ Source Program (.yaar)
 7. **Code Generation & Runtime VM (`src/backend/`):**
    - **MIPS32 Codegen:** Emits standard assembly targeting the MIPS32 instruction set architecture (compatible with MARS / SPIM).
    - **Register allocation:** linear-scan allocation of TAC temporaries over live intervals (extended across loop back-edges) into `$t0-$t7` and `$s0-$s7`; `$t8/$t9` are scratch registers; temporaries live across a `CALL` or beyond the register pool are spilled to memory.
+   - **Typed values and I/O:** TAC records primitive types. MIPS supports integer, float, character, string, and boolean storage and I/O, plus runtime array bounds checks. String input is limited to 255 bytes plus its terminator.
+   - **Function calls:** the first four arguments use `$a0-$a3` and later arguments use the stack. The VM and MIPS backend keep parameters, locals, arrays, and memory-resident temporaries in per-call activation records. MIPS string-input buffers are static per variable.
    - **Instruction cost:** static cost model (register-only ops, `li`, `move`, branches = 1; `lw`/`sw`/`la`/`jal` = 2; `mul` = 3; `div`/`rem` = 6). `yaarc --mips` prints the register assignment and compares the cost with the same program generated without register allocation.
    - **In-Memory VM Engine:** Direct interpretive execution of TAC quadruples for immediate testing and interactive execution.
 
@@ -166,13 +168,14 @@ The compiler binary `bin/yaarc` supports granular diagnostic flags designed for 
 | `yaarc --cfg <file.yaar>` | Prints basic block partitions and Graphviz DOT graph representation. |
 | `yaarc --opt <file.yaar>` | Runs optimization passes and prints before/after reduction metrics. |
 | `yaarc --mips <file.yaar>` | Emits standard MIPS32 target assembly code, the register assignment and the instruction-cost comparison. |
+| `yaarc --mips-out <path> <file.yaar>` | Writes MIPS32 assembly to a file for SPIM or MARS. |
 | `yaarc --tokens <file.yaar>` | Token stream (token class, lexeme, line:col) from the hand-written scanner. |
 | `yaarc --ll1` | FIRST/FOLLOW sets, nullable set and the LL(1) parsing table of the left-factored grammar, with conflict check (no file needed). |
 | `yaarc --lr <grammar>` | LR parser generator (no source file needed). Grammars: `expr`, `slr-fail`, `lalr-fail`, `dangling-else`, `yaar-expr` (the YaarLang expression BNF) or a grammar file. Prints a LR(0)/SLR(1)/LALR(1)/CLR(1) state and conflict comparison plus the ACTION/GOTO table; options: `--lr-method lr0\|slr\|lalr\|clr`, `--lr-states` (item sets), `--lr-input "id + id"` (shift-reduce trace). |
 | `yaarc --opp <grammar>` | Operator-precedence parser (no source file needed). Grammars: `expr`, `ambiguous` (shows the conflicts), `yaar-expr` (all YaarLang operators; unary minus is the terminal `neg`) or a grammar file with `%left/%right/%nonassoc` lines. Prints LEADING/TRAILING, the `<. =. .>` relation table, the precedence functions f/g, and with `--opp-input "id + id * id"` the shift-reduce trace. |
 | `yaarc --rdp <file.yaar>` | Also parses the file with the hand-written recursive-descent (LL(1)) parser; `--rdp-tree` prints the parse tree. |
 | `yaarc --dag <file.yaar>` | DAG of every basic block of the TAC (shared sub-expressions, labels per node). |
-| `yaarc --dagcode <file.yaar>` | DAG-based code generation (abstract R0-R7 load/store ISA) per basic block, with instruction counts. |
+| `yaarc --dagcode <file.yaar>` | Emits DAG-based abstract R0-R7 load/store instructions per basic block; this demonstration ISA is not simulated by the CLI. |
 | `yaarc --dataflow <file.yaar>` | Global data-flow analysis: liveness, reaching definitions, global constant propagation and dead-store removal. |
 | `yaarc --sdt "<expr>"` | SDD/SDT demo (no file needed): S-attributed (LALR) and L-attributed (recursive descent) evaluation with int-to-float widening. |
 | `yaarc --no-opt <file.yaar>` | Skips the optimizer (use with `--run`/`--mips` to compare against the optimized result). |
@@ -212,11 +215,14 @@ Execute any test suite program:
 ./bin/yaarc --ast tests/valid/02_control_flow.yaar
 ```
 
-### 4. Run the Automated Test Suite
+### 4. Run the Automated Test Suites
 ```bash
 make test
+make test-cli
+node --test tests/web/runtime.test.js
+make test-mips-sim
 ```
-The test harness runs all 7 positive validation suites and verifies syntax/semantic rejection on 5 negative test cases.
+`make test` compiles all 15 valid fixtures and requires all 17 invalid fixtures to fail. `make test-cli` checks parser demonstrations, semantic diagnostics, TAC, optimization, and backend CLI output. `make test-mips-sim` checks generated assembly and runs SPIM or MARS when configured.
 
 ---
 

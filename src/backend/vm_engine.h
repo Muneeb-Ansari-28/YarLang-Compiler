@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <stack>
+#include <unordered_set>
 
 struct VMValue {
     enum Type { NUMBER, FLOAT, STRING, BOOL, CHAR, NIL } type;
@@ -35,6 +36,15 @@ private:
     std::vector<VMValue> param_buffer;
     std::vector<std::vector<VMValue>> args_stack; // actual arguments of each active call
     VMValue return_register;
+    bool runtime_error = false;
+
+    struct ActivationRecord {
+        std::unordered_map<std::string, VMValue> saved_memory;
+        std::unordered_map<std::string, std::vector<VMValue>> saved_arrays;
+        std::unordered_set<std::string> memory_names;
+        std::unordered_set<std::string> array_names;
+    };
+    std::vector<ActivationRecord> activation_records;
 
     VMValue resolve(const std::string& operand);
     bool isLiteral(const std::string& s) const;
@@ -42,6 +52,7 @@ private:
 public:
     VMEngine() = default;
     void execute(const std::vector<TACInstruction>& instrs);
+    bool hasRuntimeError() const { return runtime_error; }
 };
 
 #endif // YAAR_VM_ENGINE_H

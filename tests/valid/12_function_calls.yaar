@@ -1,0 +1,30 @@
+sun yaar {
+    jugaad number zero() {
+        de yaar 1;
+    }
+    jugaad number one(number value) {
+        de yaar value + 1;
+    }
+    jugaad number four(number a, number b, number c, number d) {
+        de yaar a + b + c + d;
+    }
+    jugaad number six(number a, number b, number c, number d, number e, number f) {
+        de yaar a + b + c + d + e + f;
+    }
+    jugaad number nested(number value) {
+        rakh yaar number local_value = one(value);
+        agar yaar (local_value > 0) {
+            de yaar local_value + value;
+        } warna {
+            de yaar 0;
+        }
+    }
+
+    bol yaar(zero());
+    bol yaar(one(2));
+    bol yaar(four(1, 2, 3, 4));
+    bol yaar(six(1, 2, 3, 4, 5, 6));
+    bol yaar(nested(8));
+    bol yaar(six(6, 5, 4, 3, 2, 1));
+}
+khatam yaar

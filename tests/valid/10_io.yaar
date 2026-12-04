@@ -1,0 +1,6 @@
+sun yaar {
+    rakh yaar number value = 0;
+    puch yaar(value);
+    bol yaar(value);
+}
+khatam yaar

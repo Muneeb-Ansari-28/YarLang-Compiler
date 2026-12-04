@@ -1,0 +1,20 @@
+sun yaar {
+    rakh yaar number integer_value = 0;
+    rakh yaar float float_value = 0.0;
+    rakh yaar char character_value = 'x';
+    rakh yaar string string_value = "initial";
+    rakh yaar bool boolean_value = topi;
+
+    puch yaar(integer_value);
+    puch yaar(float_value);
+    puch yaar(character_value);
+    puch yaar(string_value);
+    puch yaar(boolean_value);
+
+    bol yaar(integer_value);
+    bol yaar(float_value);
+    bol yaar(character_value);
+    bol yaar(string_value);
+    bol yaar(boolean_value);
+}
+khatam yaar

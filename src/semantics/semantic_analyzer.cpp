@@ -1,5 +1,43 @@
 #include "semantic_analyzer.h"
 #include <iostream>
+#include <functional>
+#include <limits>
+
+namespace {
+
+bool canWidenTo(const std::string& target, const std::string& source) {
+    return target == source || (target == "float" && source == "number");
+}
+
+bool knownInteger(ExprNode* expr, long long* value) {
+    if (auto literal = dynamic_cast<LiteralNode*>(expr)) {
+        if (literal->type_name != "number") return false;
+        *value = literal->int_val;
+        return true;
+    }
+    if (auto unary = dynamic_cast<UnaryOpNode*>(expr)) {
+        long long operand = 0;
+        if (unary->op == "-" && knownInteger(unary->operand, &operand) &&
+            operand != std::numeric_limits<long long>::min()) {
+            *value = -operand;
+            return true;
+        }
+    }
+    return false;
+}
+
+void checkKnownArrayBounds(const Symbol* symbol, ExprNode* index, int line,
+                           const std::string& name,
+                           const std::function<void(int, const std::string&)>& report) {
+    if (!symbol || symbol->kind != SymbolKind::ARRAY) return;
+    long long value = 0;
+    if (knownInteger(index, &value) && (value < 0 || value >= symbol->array_size)) {
+        report(line, "Array index " + std::to_string(value) + " is outside '" + name + "' bounds [0, " +
+                     std::to_string(symbol->array_size - 1) + "].");
+    }
+}
+
+} // namespace
 
 SemanticAnalyzer::SemanticAnalyzer()
     : current_scope(nullptr), current_function_return_type(""), loop_or_switch_depth(0) {
@@ -107,12 +145,9 @@ void SemanticAnalyzer::checkVarDecl(VarDeclNode* node) {
 
     std::string init_type = checkExpr(node->init_expr);
     if (!init_type.empty() && init_type != "unknown") {
-        if (node->type != init_type) {
-            // Allow implicit promotion: number to float
-            if (!(node->type == "float" && init_type == "number")) {
-                logError(node->line, "Type mismatch in declaration of '" + node->name +
-                                     "'. Declared as '" + node->type + "' but initialized with '" + init_type + "'.");
-            }
+        if (!canWidenTo(node->type, init_type)) {
+            logError(node->line, "Type mismatch in declaration of '" + node->name +
+                                 "'. Declared as '" + node->type + "' but initialized with '" + init_type + "'.");
         }
     }
 
@@ -152,6 +187,8 @@ void SemanticAnalyzer::checkAssign(AssignNode* node) {
         if (idx_type != "number") {
             logError(node->line, "Array index for '" + node->name + "' must evaluate to 'number', got '" + idx_type + "'.");
         }
+        checkKnownArrayBounds(sym, node->index_expr, node->line, node->name,
+            [this](int line, const std::string& message) { logError(line, message); });
     } else {
         if (sym->kind == SymbolKind::ARRAY) {
             logError(node->line, "Cannot assign scalar value directly to array '" + node->name + "'.");
@@ -160,11 +197,9 @@ void SemanticAnalyzer::checkAssign(AssignNode* node) {
 
     std::string val_type = checkExpr(node->value_expr);
     if (!val_type.empty() && val_type != "unknown") {
-        if (sym->type != val_type) {
-            if (!(sym->type == "float" && val_type == "number")) {
-                logError(node->line, "Type mismatch in assignment to '" + node->name +
-                                     "'. Variable is '" + sym->type + "', expression is '" + val_type + "'.");
-            }
+        if (!canWidenTo(sym->type, val_type)) {
+            logError(node->line, "Type mismatch in assignment to '" + node->name +
+                                 "'. Variable is '" + sym->type + "', expression is '" + val_type + "'.");
         }
     }
 }
@@ -176,6 +211,8 @@ void SemanticAnalyzer::checkIO(IONode* node) {
         Symbol* sym = current_scope->lookup(node->var_name);
         if (!sym) {
             logError(node->line, "puch yaar() targets undeclared identifier '" + node->var_name + "'.");
+        } else if (sym->kind != SymbolKind::VARIABLE) {
+            logError(node->line, "puch yaar() requires a scalar variable, got '" + node->var_name + "'.");
         }
     }
 }
@@ -352,6 +389,8 @@ std::string SemanticAnalyzer::checkExpr(ExprNode* expr) {
         if (idx_type != "number") {
             logError(arr->line, "Array subscript for '" + arr->name + "' must be 'number', got '" + idx_type + "'.");
         }
+        checkKnownArrayBounds(sym, arr->index_expr, arr->line, arr->name,
+            [this](int line, const std::string& message) { logError(line, message); });
         expr->inferred_type = sym->type;
         return sym->type;
     }
@@ -444,13 +483,12 @@ std::string SemanticAnalyzer::checkExpr(ExprNode* expr) {
             logError(call->line, "Function '" + call->func_name + "' expects " +
                                  std::to_string(sym->param_types.size()) + " argument(s), got " +
                                  std::to_string(call->args.size()) + ".");
-        } else {
-            for (size_t i = 0; i < call->args.size(); ++i) {
-                std::string arg_t = checkExpr(call->args[i]);
-                if (arg_t != sym->param_types[i]) {
-                    logError(call->line, "Argument " + std::to_string(i + 1) + " of function '" + call->func_name +
-                                         "' expects type '" + sym->param_types[i] + "', got '" + arg_t + "'.");
-                }
+        }
+        for (size_t i = 0; i < call->args.size(); ++i) {
+            std::string arg_t = checkExpr(call->args[i]);
+            if (i < sym->param_types.size() && !canWidenTo(sym->param_types[i], arg_t)) {
+                logError(call->line, "Argument " + std::to_string(i + 1) + " of function '" + call->func_name +
+                                     "' expects type '" + sym->param_types[i] + "', got '" + arg_t + "'.");
             }
         }
 

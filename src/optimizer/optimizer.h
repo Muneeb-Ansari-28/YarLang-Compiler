@@ -33,6 +33,11 @@ public:
 
     // Per-technique counters, filled in by optimize() and shown by printComparison().
     struct Stats {
+        int constant_folds = 0;
+        int constants_propagated = 0;
+        int copies_propagated = 0;
+        int cse_replaced = 0;
+        int dead_temps_removed = 0;
         int peephole_algebraic = 0;   // x+0, x*1, x/1, x-0 -> copy
         int peephole_strength = 0;    // x*2 -> x+x
         int peephole_jumps = 0;       // redundant GOTO / constant branch / self copy

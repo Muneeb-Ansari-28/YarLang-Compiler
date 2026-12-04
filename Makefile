@@ -67,7 +67,13 @@ test: $(TARGET)
 	done
 	@echo "\n>>> All Tests Completed! <<<"
 
+test-cli: $(TARGET)
+	bash tests/cli/run_cli_tests.sh
+
+test-mips-sim: $(TARGET)
+	bash tests/cli/run_mips_sim_tests.sh
+
 clean:
 	rm -rf $(BIN_DIR) $(PARSER_SRC) $(PARSER_HDR) $(LEXER_SRC)
 
-.PHONY: all clean test
+.PHONY: all clean test test-cli test-mips-sim

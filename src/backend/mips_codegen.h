@@ -32,6 +32,10 @@ public:
         int temps_in_regs = 0;  // temporaries kept in registers
         int temps_spilled = 0;  // temporaries that live in memory
         int regs_used = 0;      // distinct registers handed out
+        int pre_peephole_instr_count = 0;
+        int pre_peephole_cost = 0;
+        int self_moves_removed = 0;
+        int fallthrough_jumps_removed = 0;
     };
 
     explicit MIPSCodeGenerator(bool use_register_allocation = true);
@@ -52,6 +56,11 @@ private:
     std::unordered_map<std::string, std::string> string_literals; // string -> label
     std::set<std::string> declared_vars;
     std::unordered_map<std::string, int> array_sizes;
+    std::unordered_map<std::string, TACType> variable_types;
+    std::unordered_set<std::string> global_names;
+    std::unordered_map<std::string, std::unordered_map<std::string, int>> function_local_offsets;
+    std::unordered_map<std::string, int> function_frame_sizes;
+    std::string current_function;
     int str_counter;
 
     std::map<std::string, std::string> reg_of;  // temporary -> register
@@ -59,13 +68,16 @@ private:
     Stats stats;
 
     bool isNumber(const std::string& s) const;
+    bool isFloatLiteral(const std::string& s) const;
     bool isTemp(const std::string& s) const;
     bool isCharLiteral(const std::string& s) const;
     int charValue(const std::string& s) const;
 
     void collectData(const std::vector<TACInstruction>& instrs);
+    void buildFunctionFrames(const std::vector<TACInstruction>& instrs);
     void allocateRegisters(const std::vector<TACInstruction>& instrs);
     void computeStats(const std::string& asm_code);
+    std::string applyTargetPeepholes(const std::string& asm_code);
 
     // Returns the register holding `operand`, loading it into `scratch` if needed.
     std::string srcReg(const std::string& operand, const std::string& scratch, std::ostringstream& ss);

@@ -1,0 +1,6 @@
+sun yaar {
+    list yaar number values[2];
+    rakh yaar number index = 2;
+    bol yaar(values[index]);
+}
+khatam yaar

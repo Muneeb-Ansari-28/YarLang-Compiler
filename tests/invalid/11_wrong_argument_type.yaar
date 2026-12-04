@@ -1,0 +1,7 @@
+sun yaar {
+    jugaad number sum(number a, number b) {
+        de yaar a + b;
+    }
+    bol yaar(sum("wrong", 2));
+}
+khatam yaar
