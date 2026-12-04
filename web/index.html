@@ -168,65 +168,28 @@
 
                     <!-- Right: Compiler Diagnostics Deck -->
                     <div class="pane-diagnostics">
-                        <div class="deck-tabs-wrapper">
-                            <div class="deck-tabs" role="tablist">
-                                <button class="tab-btn active" role="tab" aria-selected="true" data-tab="terminal">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <polyline points="4 17 10 11 4 5"></polyline>
-                                        <line x1="12" y1="19" x2="20" y2="19"></line>
+                        <div class="stage-console-header">
+                            <div class="stage-console-title">
+                                <span class="stage-console-mark" aria-hidden="true">›_</span>
+                                <span>COMPILER PIPELINE</span>
+                            </div>
+                            <div class="stage-console-actions">
+                                <span id="stage-progress" class="stage-progress">READY · 0/7</span>
+                                <button id="btn-copy-output" class="btn-copy-icon" title="Copy compiler stage output" aria-label="Copy compiler stage output" disabled>
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                                        <path d="M5 15H4a2 2 0 0 1-2-2V4h9a2 2 0 0 1 2 2v1"></path>
                                     </svg>
-                                    <span>Output</span>
-                                </button>
-                                <button class="tab-btn" role="tab" aria-selected="false" data-tab="ast">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <line x1="6" y1="3" x2="6" y2="15"></line>
-                                        <circle cx="18" cy="6" r="3"></circle>
-                                        <circle cx="6" cy="18" r="3"></circle>
-                                        <path d="M18 9a9 9 0 0 1-9 9"></path>
-                                    </svg>
-                                    <span>AST Tree</span>
-                                </button>
-                                <button class="tab-btn" role="tab" aria-selected="false" data-tab="tac">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                                        <line x1="3" y1="9" x2="21" y2="9"></line>
-                                        <line x1="9" y1="21" x2="9" y2="9"></line>
-                                    </svg>
-                                    <span>TAC (IR)</span>
-                                </button>
-                                <button class="tab-btn" role="tab" aria-selected="false" data-tab="opt">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <path d="M18 20V10"></path>
-                                        <path d="M12 20V4"></path>
-                                        <path d="M6 20v-6"></path>
-                                    </svg>
-                                    <span>Optimization</span>
-                                </button>
-                                <button class="tab-btn" role="tab" aria-selected="false" data-tab="mips">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <polyline points="16 18 22 12 16 6"></polyline>
-                                        <polyline points="8 6 2 12 8 18"></polyline>
-                                    </svg>
-                                    <span>MIPS32</span>
                                 </button>
                             </div>
-                            <button id="btn-copy-output" class="btn-copy-icon" title="Copy active tab content to clipboard" aria-label="Copy output">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                                </svg>
-                            </button>
                         </div>
-
-                        <div class="deck-content-container">
-                            <pre id="deck-content" class="deck-content" tabindex="0">Compiling YaarLang program...</pre>
-                        </div>
+                        <div id="stage-list" class="stage-list" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Compiler stages in execution order"></div>
 
                         <div class="deck-footer">
-                            <span id="compilation-status" class="status-badge success">
-                                <span class="badge-dot-sm"></span> Compilation OK
+                            <span id="compilation-status" class="status-badge idle">
+                                <span class="badge-dot-sm"></span> Ready to compile
                             </span>
-                            <span id="diagnostic-tip" class="diagnostic-tip">Client-side VM Execution Engine</span>
+                            <span id="diagnostic-tip" class="diagnostic-tip">Stages appear here in compiler order</span>
                         </div>
                     </div>
                 </div>
